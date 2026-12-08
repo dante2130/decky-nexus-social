@@ -1,16 +1,24 @@
 import { t, translateError, useLanguage } from "./i18n";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useReducer, useRef, useState } from "react";
 import { DialogButton, Focusable, TextField } from "@decky/ui";
 import { WideModal } from "./wide-modal";
 import * as xbox from "./rpc";
 
-function formatMessageTimestamp(timestamp: string, locale: string | undefined, now: number) {
+function localCalendarDay(date: Date) {
+  // Compare local calendar dates as UTC days so daylight saving does not affect the count.
+  const day = new Date(0);
+  return day.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function formatMessageTimestamp(timestamp: string, language: ReturnType<typeof useLanguage>, now: Date) {
   const date = new Date(timestamp);
-  const formatted = date.toLocaleString(locale);
-  const days = Math.floor((now - date.getTime()) / (24 * 60 * 60 * 1000));
+  const formatted = date.toLocaleString(language === "en" ? undefined : language);
+  if (date > now) return formatted;
+
+  const days = (localCalendarDay(now) - localCalendarDay(date)) / 86_400_000;
   if (!(days >= 0 && days < 7)) return formatted;
 
-  const age = days === 0 ? t("Recently") : new Intl.RelativeTimeFormat(locale).format(-days, "day");
+  const age = days === 0 ? t("Recently") : new Intl.RelativeTimeFormat(language).format(-days, "day");
   return `${formatted} · ${age}`;
 }
 
@@ -81,9 +89,26 @@ export function ChatWindow({ title, closeModal, messages, draft, setDraft, busy,
   sendLabel?: string;
 }) {
   const language = useLanguage();
-  const locale = language === "en" ? undefined : language;
-  const now = Date.now();
+  const [, updateMessageAges] = useReducer((revision: number) => revision + 1, 0);
+  const now = new Date();
   const history = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+
+    function scheduleMidnightUpdate() {
+      const current = new Date();
+      const midnight = new Date(current);
+      midnight.setHours(24, 0, 0, 0);
+      timer = setTimeout(() => {
+        updateMessageAges();
+        scheduleMidnightUpdate();
+      }, midnight.getTime() - current.getTime());
+    }
+
+    scheduleMidnightUpdate();
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (history.current) history.current.scrollTop = history.current.scrollHeight;
@@ -110,7 +135,7 @@ export function ChatWindow({ title, closeModal, messages, draft, setDraft, busy,
             borderRadius: message.mine ? "13px 13px 3px 13px" : "13px 13px 13px 3px",
             overflowWrap: "anywhere", whiteSpace: "pre-wrap",
           }}>{message.hidden ? t("Message unavailable") : message.text}</div>
-          {message.timestamp && <small style={{ color: "#c3cad1" }}>{formatMessageTimestamp(message.timestamp, locale, now)}</small>}
+          {message.timestamp && <small style={{ color: "#c3cad1" }}>{formatMessageTimestamp(message.timestamp, language, now)}</small>}
         </div>)}
       </div>
       {error && <div role="alert">{translateError(error)}</div>}

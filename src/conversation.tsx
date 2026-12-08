@@ -4,6 +4,16 @@ import { DialogButton, Focusable, TextField } from "@decky/ui";
 import { WideModal } from "./wide-modal";
 import * as xbox from "./rpc";
 
+function formatMessageTimestamp(timestamp: string, locale: string | undefined, now: number) {
+  const date = new Date(timestamp);
+  const formatted = date.toLocaleString(locale);
+  const days = Math.floor((now - date.getTime()) / (24 * 60 * 60 * 1000));
+  if (!(days >= 0 && days < 7)) return formatted;
+
+  const age = days === 0 ? t("Recently") : new Intl.RelativeTimeFormat(locale).format(-days, "day");
+  return `${formatted} · ${age}`;
+}
+
 export function Conversation({ player, account, closeModal, onSent }: {
   player: xbox.Player;
   account: string;
@@ -71,6 +81,8 @@ export function ChatWindow({ title, closeModal, messages, draft, setDraft, busy,
   sendLabel?: string;
 }) {
   const language = useLanguage();
+  const locale = language === "en" ? undefined : language;
+  const now = Date.now();
   const history = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -98,7 +110,7 @@ export function ChatWindow({ title, closeModal, messages, draft, setDraft, busy,
             borderRadius: message.mine ? "13px 13px 3px 13px" : "13px 13px 13px 3px",
             overflowWrap: "anywhere", whiteSpace: "pre-wrap",
           }}>{message.hidden ? t("Message unavailable") : message.text}</div>
-          {message.timestamp && <small style={{ color: "#c3cad1" }}>{new Date(message.timestamp).toLocaleString(language === "en" ? undefined : language)}</small>}
+          {message.timestamp && <small style={{ color: "#c3cad1" }}>{formatMessageTimestamp(message.timestamp, locale, now)}</small>}
         </div>)}
       </div>
       {error && <div role="alert">{translateError(error)}</div>}

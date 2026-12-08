@@ -78,6 +78,7 @@ export default {
   "Send message": "Надіслати повідомлення",
   "Refresh conversation": "Оновити листування",
   "Conversation": "Листування",
+  "Recently": "Нещодавно",
   "Loading conversation…": "Завантаження листування…",
   "You": "Ви",
   "Invites sent: {count}.": "Запрошень надіслано: {count}.",

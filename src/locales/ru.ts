@@ -78,6 +78,7 @@ export default {
   "Send message": "Отправить сообщение",
   "Refresh conversation": "Обновить переписку",
   "Conversation": "Переписка",
+  "Recently": "Недавно",
   "Loading conversation…": "Загрузка переписки…",
   "You": "Вы",
   "Invites sent: {count}.": "Приглашений отправлено: {count}.",

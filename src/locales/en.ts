@@ -78,6 +78,7 @@ export default {
   "Send message": "Send message",
   "Refresh conversation": "Refresh conversation",
   "Conversation": "Conversation",
+  "Recently": "Recently",
   "Loading conversation…": "Loading conversation…",
   "You": "You",
   "Invites sent: {count}.": "Invites sent: {count}.",

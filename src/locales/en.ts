@@ -78,6 +78,8 @@ export default {
   "Send message": "Send message",
   "Refresh conversation": "Refresh conversation",
   "Conversation": "Conversation",
+  "Scroll up": "Scroll up",
+  "Scroll down": "Scroll down",
   "Recently": "Recently",
   "Loading conversation…": "Loading conversation…",
   "You": "You",

@@ -1,25 +1,42 @@
 import { t, translateError, useLanguage } from "./i18n";
-import React, { useEffect, useReducer, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { DialogButton, Focusable, TextField } from "@decky/ui";
 import { WideModal } from "./wide-modal";
 import * as xbox from "./rpc";
 
-function localCalendarDay(date: Date) {
-  // Compare local calendar dates as UTC days so daylight saving does not affect the count.
-  const day = new Date(0);
-  return day.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+function messageRows(messages: readonly (xbox.Message & { sender?: string })[], locale: string | undefined) {
+  const today = new Date().toDateString();
+  let previousDay: string | undefined;
+  return messages.map(message => {
+    if (!message.timestamp) return { message };
+    const date = new Date(message.timestamp);
+    if (!Number.isFinite(date.getTime())) return { message };
+    const day = date.toDateString();
+    const dayLabel = day === previousDay ? undefined
+      : day === today ? t("Recently") : date.toLocaleDateString(locale, { dateStyle: "long" });
+    previousDay = day;
+    return { message, dayLabel, time: date.toLocaleTimeString(locale) };
+  });
 }
 
-function formatMessageTimestamp(timestamp: string, language: ReturnType<typeof useLanguage>, now: Date) {
-  const date = new Date(timestamp);
-  const formatted = date.toLocaleString(language === "en" ? undefined : language);
-  if (date > now) return formatted;
-
-  const days = (localCalendarDay(now) - localCalendarDay(date)) / 86_400_000;
-  if (!(days >= 0 && days < 7)) return formatted;
-
-  const age = days === 0 ? t("Recently") : new Intl.RelativeTimeFormat(language).format(-days, "day");
-  return `${formatted} · ${age}`;
+function scrollHistory(element: HTMLDivElement | null, event: {
+  detail?: number | { button?: number };
+  key?: string;
+  target?: EventTarget | null;
+  preventDefault(): void;
+  stopPropagation(): void;
+}) {
+  if (!element || (event.target instanceof Node && event.target !== element && element.contains(event.target))) return;
+  const button = typeof event.detail === "object" ? event.detail?.button : undefined;
+  const direction = button ?? (event.key === "ArrowUp" ? 9 : event.key === "ArrowDown" ? 10 : undefined);
+  if (direction !== 9 && direction !== 10) return;
+  const limit = Math.max(0, element.scrollHeight - element.clientHeight);
+  const top = Math.max(0, Math.min(limit, element.scrollTop));
+  if ((direction === 9 && top <= 1) || (direction === 10 && top >= limit - 1)) return;
+  const step = Math.max(48, element.clientHeight * 0.65);
+  element.scrollTop = Math.max(0, Math.min(limit, top + (direction === 9 ? -step : step)));
+  event.preventDefault();
+  event.stopPropagation();
 }
 
 export function Conversation({ player, account, closeModal, onSent }: {
@@ -89,30 +106,28 @@ export function ChatWindow({ title, closeModal, messages, draft, setDraft, busy,
   sendLabel?: string;
 }) {
   const language = useLanguage();
-  const [, updateMessageAges] = useReducer((revision: number) => revision + 1, 0);
-  const now = new Date();
+  const locale = language === "en" ? undefined : language;
+  const [, updateDay] = useState(0);
   const history = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-
-    function scheduleMidnightUpdate() {
-      const current = new Date();
-      const midnight = new Date(current);
-      midnight.setHours(24, 0, 0, 0);
-      timer = setTimeout(() => {
-        updateMessageAges();
-        scheduleMidnightUpdate();
-      }, midnight.getTime() - current.getTime());
-    }
-
-    scheduleMidnightUpdate();
-    return () => clearTimeout(timer);
-  }, []);
 
   useEffect(() => {
     if (history.current) history.current.scrollTop = history.current.scrollHeight;
   }, [messages]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function scheduleMidnight() {
+      const now = new Date();
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      timer = setTimeout(() => {
+        updateDay(day => day + 1);
+        scheduleMidnight();
+      }, midnight.getTime() - now.getTime());
+    }
+    scheduleMidnight();
+    return () => clearTimeout(timer);
+  }, []);
 
   return <WideModal closeModal={closeModal}>
     <Focusable flow-children="column" style={{ width: "100%", minWidth: 0, boxSizing: "border-box", height: "min(510px, 70vh)", display: "flex", flexDirection: "column", gap: 8 }}>
@@ -122,22 +137,46 @@ export function ChatWindow({ title, closeModal, messages, draft, setDraft, busy,
           <path d="M20 9a8 8 0 0 0-14-3L3 9m0-5v5h5m-4 6a8 8 0 0 0 14 3l3-3m0 5v-5h-5" />
         </ChatIcon>}
       </div>
-      <div ref={history} role="log" aria-label={t("Conversation")} tabIndex={0}
-        style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: 6 }}>
+      <Focusable ref={history} role="log" aria-label={t("Conversation")} tabIndex={0}
+        {...{ focusableIfEmpty: true, focusClassName: "nexus-social-history-focused" }} actionDescriptionMap={{ 9: t("Scroll up"), 10: t("Scroll down") }}
+        onGamepadDirection={event => scrollHistory(history.current, event)}
+        onKeyDown={event => scrollHistory(history.current, event)}
+        style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", padding: 6 }}>
         {!messages.length && <p>{busy ? t("Loading conversation…") : empty}</p>}
-        {messages.map(message => <div key={message.id} style={{
-          display: "flex", flexDirection: "column", alignItems: message.mine ? "flex-end" : "flex-start", marginBottom: 8,
-        }}>
-          {!message.mine && message.sender && <small style={{ color: "#c3cad1" }}>{message.sender}</small>}
-          <div aria-label={message.mine ? t("You") : message.sender ?? title} style={{
-            maxWidth: "85%", padding: "7px 11px", color: "#fff",
-            background: message.mine ? "#286c36" : "#353b42",
-            borderRadius: message.mine ? "13px 13px 3px 13px" : "13px 13px 13px 3px",
-            overflowWrap: "anywhere", whiteSpace: "pre-wrap",
-          }}>{message.hidden ? t("Message unavailable") : message.text}</div>
-          {message.timestamp && <small style={{ color: "#c3cad1" }}>{formatMessageTimestamp(message.timestamp, language, now)}</small>}
-        </div>)}
-      </div>
+        <style>{`
+          .nexus-social-history-focused { outline: 2px solid #66c0f4; outline-offset: -2px; border-radius: 4px; }
+          .nexus-social-day-divider {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+            align-items: center;
+            gap: 10px;
+            margin: 4px 0 8px;
+            color: #c3cad1;
+            font-size: 12px;
+            text-align: center;
+            overflow-wrap: anywhere;
+          }
+          .nexus-social-day-divider::before, .nexus-social-day-divider::after {
+            content: "";
+            border-top: 1px solid #535b64;
+          }
+        `}</style>
+        {messageRows(messages, locale).map(({ message, dayLabel, time }) => <React.Fragment key={message.id}>
+          {dayLabel && <div className="nexus-social-day-divider"><span>{dayLabel}</span></div>}
+          <div style={{
+            display: "flex", flexDirection: "column", alignItems: message.mine ? "flex-end" : "flex-start", marginBottom: 8,
+          }}>
+            {!message.mine && message.sender && <small style={{ color: "#c3cad1" }}>{message.sender}</small>}
+            <div aria-label={message.mine ? t("You") : message.sender ?? title} style={{
+              maxWidth: "85%", padding: "7px 11px", color: "#fff",
+              background: message.mine ? "#286c36" : "#353b42",
+              borderRadius: message.mine ? "13px 13px 3px 13px" : "13px 13px 13px 3px",
+              overflowWrap: "anywhere", whiteSpace: "pre-wrap",
+            }}>{message.hidden ? t("Message unavailable") : message.text}</div>
+            {time && <small style={{ color: "#c3cad1" }}>{time}</small>}
+          </div>
+        </React.Fragment>)}
+      </Focusable>
       {error && <div role="alert">{translateError(error)}</div>}
       <TextField label={t("Message")} value={draft} inlineControls={
         <ChatIcon label={sendLabel} disabled={busy || sendDisabled || !draft.trim()} onClick={onSend} inline>

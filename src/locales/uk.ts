@@ -78,6 +78,8 @@ export default {
   "Send message": "Надіслати повідомлення",
   "Refresh conversation": "Оновити листування",
   "Conversation": "Листування",
+  "Scroll up": "Прокрутити вгору",
+  "Scroll down": "Прокрутити вниз",
   "Recently": "Нещодавно",
   "Loading conversation…": "Завантаження листування…",
   "You": "Ви",
